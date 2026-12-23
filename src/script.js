@@ -31,10 +31,10 @@ function findAllVideos() {
   return videos;
 }
 
-function findLargestPlayingVideo(explicit = true) {
+function findLargestPlayingVideo(allowDisabled = true) {
   const videos = findAllVideos()
     .filter(video => video.readyState != 0)
-    .filter(video => explicit || !video.disablePictureInPicture)
+    .filter(video => allowDisabled || !video.disablePictureInPicture)
     .sort((v1, v2) => {
       const v1Rect = v1.getClientRects()[0]||{width:0,height:0};
       const v2Rect = v2.getClientRects()[0]||{width:0,height:0};
@@ -48,7 +48,10 @@ function findLargestPlayingVideo(explicit = true) {
   return videos[0];
 }
 
-async function requestPictureInPicture(video) {
+// allowDisabled is true for the whole PiP session when the video the user sent to PiP carried the flag, so
+// followers that the site flags as well (the next episode in a new player) are followed; otherwise flagged
+// followers are skipped. Each video gets its own value back when it leaves PiP.
+async function requestPictureInPicture(video, allowDisabled = video.disablePictureInPicture) {
   // Sites such as Disney+ set disablePictureInPicture on their player. The user asked for PiP
   // explicitly by triggering this extension, so the hint is cleared until PiP ends.
   const wasDisabled = video.disablePictureInPicture;
@@ -64,19 +67,19 @@ async function requestPictureInPicture(video) {
     video.removeAttribute('__pip__');
     video.disablePictureInPicture = wasDisabled;
   }, { once: true });
-  new ResizeObserver(maybeUpdatePictureInPictureVideo).observe(video);
+  new ResizeObserver((entries, observer) => maybeUpdatePictureInPictureVideo(entries, observer, allowDisabled)).observe(video);
 }
 
-function maybeUpdatePictureInPictureVideo(entries, observer) {
+function maybeUpdatePictureInPictureVideo(entries, observer, allowDisabled) {
   const observedVideo = entries[0].target;
   if (!findAllVideos().some(video => video.hasAttribute('__pip__'))) {
     observer.unobserve(observedVideo);
     return;
   }
-  const video = findLargestPlayingVideo(false);
+  const video = findLargestPlayingVideo(allowDisabled);
   if (video && !video.hasAttribute('__pip__')) {
     observer.unobserve(observedVideo);
-    requestPictureInPicture(video).catch(() => {});
+    requestPictureInPicture(video, allowDisabled).catch(() => {});
   }
 }
 
